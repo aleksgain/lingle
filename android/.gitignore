@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+# Built by `gomobile bind` (see README "Android app"); never committed.
+app/libs/*.aar
+app/libs/*-sources.jar
+keystore.properties
+*.jks
+*.keystore

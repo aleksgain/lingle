@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lingle</string>
+    <string name="share_title">Share result</string>
+    <string name="start_failed">Lingle could not start: %1$s</string>
+</resources>
