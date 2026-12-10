@@ -73,6 +73,93 @@ jobs:
           path: .shots/
           if-no-files-found: ignore
 
+  # ---------------------------------------------------------------------
+  # Android APK. The Go server is compiled into the app with gomobile and
+  # runs on-device on loopback, so the phone needs no server and no network.
+  # Signed when the ANDROID_* secrets exist; a stable key is required for
+  # in-place upgrades between versions.
+  # ---------------------------------------------------------------------
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      # Pinned together: gomobile and the bind package must match.
+      X_MOBILE: v0.0.0-20261210021432-8278c22f72ca
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the dev version is based on the latest v* tag
+
+      # x/mobile needs Go 1.26; the server itself still targets 1.24. The
+      # go.mod change below happens on the runner only.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)
+            echo "APP_VERSION=${base#v}-dev.${GITHUB_RUN_NUMBER}+${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          fi
+          # Monotonic, survives re-runs; Android only needs it to increase.
+          echo "APP_VERSION_CODE=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" >> "$GITHUB_ENV"
+
+      - name: Build Go library (gomobile)
+        run: |
+          go install "golang.org/x/mobile/cmd/gomobile@${X_MOBILE}" "golang.org/x/mobile/cmd/gobind@${X_MOBILE}"
+          go get "golang.org/x/mobile/bind@${X_MOBILE}"
+          # The runner image ships the NDK; gomobile cross-compiles go-sqlite3 with it.
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          gomobile init
+          gomobile bind \
+            -target=android/arm64,android/arm,android/amd64 \
+            -androidapi 26 \
+            -tags sqlite_omit_load_extension \
+            -ldflags '-s -w' \
+            -o android/app/libs/lingle.aar \
+            ./mobile
+
+      - name: Decode keystore
+        if: env.HAS_KEYSTORE == 'true'
+        run: |
+          echo '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            ./gradlew --no-daemon assembleRelease
+            src=app/build/outputs/apk/release/app-release.apk
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set - building a debug-signed APK (cannot upgrade in place across runners)."
+            ./gradlew --no-daemon assembleDebug
+            src=app/build/outputs/apk/debug/app-debug.apk
+          fi
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "$src" "$RUNNER_TEMP/apk/lingle-${APP_VERSION%%+*}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ runner.temp }}/apk/*.apk
+          if-no-files-found: error
+
   # Each architecture is built on a runner of that architecture - no QEMU.
   # The legs push by digest only, then `merge` assembles the tag list into a
   # single multi-arch manifest.
@@ -193,23 +280,34 @@ jobs:
 
   release-tag:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: merge
+    needs: [merge, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+
       - name: Create GitHub release (tag)
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          files: apk/*.apk
 
   release-master:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: merge
+    needs: [merge, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+
       - name: Generate release metadata
         id: meta
         run: |
@@ -224,3 +322,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           prerelease: true
           generate_release_notes: true
+          files: apk/*.apk

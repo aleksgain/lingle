@@ -99,6 +99,45 @@ wget -O /boot/config/plugins/dockerMan/templates-user/my-lingle.xml \
 The container runs unprivileged, drops to `PUID`/`PGID` (99/100 by default) and
 needs one path: `/data` for a few hundred KB of SQLite.
 
+## Android app
+
+Every release (and every `master` pre-release) has a `lingle-<version>.apk`
+attached. It needs no server: the same Go server is compiled into the app and
+runs on the phone, on `127.0.0.1` only, and the game works offline. Statistics
+and streaks are kept on the phone, separate from any server you also run.
+The puzzle rolls over at midnight in the phone's time zone, and the default
+language follows the phone's language (Russian if it is Russian, otherwise
+English).
+
+Android 8.0 or newer. Install it by opening the APK on the phone and allowing
+installs from that source.
+
+The APK is signed when the repository has these secrets, which is what lets a
+new version install over the old one:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `ANDROID_KEY_ALIAS` | key alias |
+| `ANDROID_KEY_PASSWORD` | key password |
+
+Without them CI builds a debug-signed APK, which installs fine but cannot
+upgrade in place (uninstall first, which deletes the phone's statistics).
+
+To build it yourself you need Go 1.26+, JDK 21 and the Android SDK with an NDK:
+
+```bash
+go install golang.org/x/mobile/cmd/gomobile@latest golang.org/x/mobile/cmd/gobind@latest
+go get golang.org/x/mobile/bind
+gomobile init
+gomobile bind -target=android/arm64 -androidapi 26 \
+  -tags sqlite_omit_load_extension -o android/app/libs/lingle.aar ./mobile
+cd android && ./gradlew assembleDebug   # app/build/outputs/apk/debug/
+```
+
+The `go get` step changes `go.mod`; don't commit that.
+
 ## Configuration
 
 | Variable | Default | Meaning |

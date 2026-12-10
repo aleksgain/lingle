@@ -1,0 +1,62 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Version comes from CI (release tag + run number); local builds get a dev version.
+def appVersionName = (System.getenv('APP_VERSION') ?: '0.0.0-dev').replaceFirst(/^v/, '')
+def appVersionCode = (System.getenv('APP_VERSION_CODE') ?: '1').toInteger()
+
+// Release signing: env vars in CI, or android/keystore.properties locally.
+// Without either, the release APK is left unsigned and CI falls back to debug.
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def signingValue = { String envKey, String propKey ->
+    System.getenv(envKey) ?: keystoreProps.getProperty(propKey)
+}
+def releaseStoreFile = signingValue('ANDROID_KEYSTORE_PATH', 'storeFile')
+
+android {
+    namespace = 'io.github.aleksgain.lingle'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId 'io.github.aleksgain.lingle'
+        minSdk 26
+        targetSdk 36
+        versionCode appVersionCode
+        versionName appVersionName
+    }
+
+    signingConfigs {
+        release {
+            if (releaseStoreFile) {
+                storeFile file(releaseStoreFile)
+                storePassword signingValue('ANDROID_KEYSTORE_PASSWORD', 'storePassword')
+                keyAlias signingValue('ANDROID_KEY_ALIAS', 'keyAlias')
+                keyPassword signingValue('ANDROID_KEY_PASSWORD', 'keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseStoreFile) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // The Go server, built by `gomobile bind ./mobile` (see README).
+    implementation files('libs/lingle.aar')
+}
