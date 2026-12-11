@@ -278,6 +278,46 @@ async function newGame(browser, lang) {
   check('no vertical overflow at 320x568', !overflow.y);
   await page.screenshot({ path: `${SHOTS}/05-small.png` });
 
+  /* ---------------------------- app updates --------------------------- */
+  // A browser has no updater, so the row stays hidden there.
+  await page.click('#btn-settings');
+  check('no update row in the browser', await page.isHidden('#update-row'));
+  await page.click('#modal-settings [data-close]');
+
+  // In the Android app MainActivity provides window.LingleAndroid; stub it.
+  const app = await ctx.newPage();
+  app.on('pageerror', e => errors.push(e.message));
+  app.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await app.addInitScript(() => {
+    window.__calls = [];
+    window.LingleAndroid = {
+      appVersion: () => '0.1.0-dev.11',
+      checkForUpdate: () => window.__calls.push('check'),
+      installUpdate: () => window.__calls.push('install'),
+    };
+  });
+  await app.goto(BASE, { waitUntil: 'networkidle' });
+  await app.waitForSelector('#app:not([hidden])');
+  await dismissHelp(app);
+  await app.click('#btn-settings');
+  const hint = () => app.textContent('#hint-update');
+  check('update row shown in the app', await app.isVisible('#update-row'));
+  check('installed version shown', (await hint()).includes('0.1.0-dev.11'), await hint());
+  await app.click('#btn-update');
+  check('check button asks the app', (await app.evaluate(() => window.__calls)).join() === 'check');
+  await app.evaluate(() => lingleUpdate({ state: 'available', version: '0.2.0' }));
+  check('available version shown', (await hint()).includes('0.2.0'), await hint());
+  await app.click('#btn-update');
+  check('update button installs',
+    (await app.evaluate(() => window.__calls)).join() === 'check,install');
+  await app.evaluate(() => lingleUpdate({ state: 'downloading', progress: 42 }));
+  check('download progress shown', (await hint()).includes('42'), await hint());
+  check('button disabled while downloading', await app.isDisabled('#btn-update'));
+  await app.evaluate(() => lingleUpdate({ state: 'error', message: 'boom' }));
+  check('error shown and check offered again',
+    (await hint()).includes('boom') && !(await app.isDisabled('#btn-update')), await hint());
+  await app.close();
+
   check('no console or page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
   await ctx.close();

@@ -2,8 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Needed for any socket, including the loopback one the game is served on.
-         Nothing is sent off the device. -->
+         The game itself sends nothing off the device; only "Check for updates"
+         in settings contacts GitHub. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updates: installs a newer APK from GitHub Releases. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
