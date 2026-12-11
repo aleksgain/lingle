@@ -42,7 +42,7 @@ jobs:
         run: echo "PACKAGE=${GITHUB_REPOSITORY#*/}" >> "$GITHUB_ENV"
 
       - name: Prune untagged and broken images
-        uses: dataaxiom/ghcr-cleanup-action@v1.2.2
+        uses: dataaxiom/ghcr-cleanup-action@v1.3.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           package: ${{ env.PACKAGE }}
