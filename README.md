@@ -119,19 +119,6 @@ releases; `master` builds (a `-dev` version) also take newer `master`
 pre-releases. Each release carries a `version.json` next to the APK for this.
 This is the only time the app goes online.
 
-The APK is signed when the repository has these secrets, which is what lets a
-new version install over the old one:
-
-| Secret | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 release.jks` |
-| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
-| `ANDROID_KEY_ALIAS` | key alias |
-| `ANDROID_KEY_PASSWORD` | key password |
-
-Without them CI builds a debug-signed APK, which installs fine but cannot
-upgrade in place (uninstall first, which deletes the phone's statistics).
-
 To build it yourself you need Go 1.26+, JDK 21 and the Android SDK with an NDK:
 
 ```bash
