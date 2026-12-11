@@ -112,6 +112,13 @@ English).
 Android 8.0 or newer. Install it by opening the APK on the phone and allowing
 installs from that source.
 
+To update, open **Settings → App updates → Check**. The app asks GitHub for the
+newest release, downloads the APK and hands it to Android's installer, which
+asks you to confirm. Installs of a tagged release only move to newer tagged
+releases; `master` builds (a `-dev` version) also take newer `master`
+pre-releases. Each release carries a `version.json` next to the APK for this.
+This is the only time the app goes online.
+
 The APK is signed when the repository has these secrets, which is what lets a
 new version install over the old one:
 

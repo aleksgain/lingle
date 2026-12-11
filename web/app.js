@@ -483,6 +483,7 @@ function fillSettings() {
   $('lbl-theme').textContent = S.theme;
   $('lbl-cb').textContent = S.colorblind;
   $('version').textContent = (config.title || S.title);
+  renderUpdate();
 
   $('lang-select').innerHTML = config.languages
     .map(l => `<option value="${l.code}"${l.code === meta.code ? ' selected' : ''}>${l.flag} ${l.name}</option>`)
@@ -516,6 +517,71 @@ function applyTheme() {
   $('sw-cb').setAttribute('aria-checked', String(prefs.colorblind));
   $('sw-hard').setAttribute('aria-checked', String(game ? game.hardMode : false));
 }
+
+/* ---------------------------- app updates ------------------------- */
+// Only in the Android app: MainActivity exposes window.LingleAndroid and
+// reports each step through window.lingleUpdate({ state, ... }).
+const androidApp = window.LingleAndroid && typeof window.LingleAndroid.checkForUpdate === 'function'
+  ? window.LingleAndroid : null;
+let updateState = { state: 'idle' };
+
+// Used when a language pack predates these strings.
+const UPDATE_STRINGS = {
+  appUpdates: 'App updates',
+  updateVersion: 'Version {v}',
+  updateCheck: 'Check',
+  updateChecking: 'Checking…',
+  updateCurrent: 'Up to date ({v})',
+  updateAvailable: 'Version {v} is available',
+  updateInstall: 'Update',
+  updateDownloading: 'Downloading… {p}%',
+  updatePermission: 'Allow Lingle to install apps, then come back',
+  updateInstalling: 'Confirm the installation',
+  updateFailed: 'Update failed: {e}',
+};
+const us = key => (S && S[key]) || UPDATE_STRINGS[key];
+
+function renderUpdate() {
+  if (!androidApp) return;
+  const st = updateState;
+  let text;
+  let label = us('updateCheck');
+  let action = 'check';
+  let busy = false;
+  switch (st.state) {
+    case 'checking':
+      text = us('updateChecking'); busy = true; break;
+    case 'current':
+      text = us('updateCurrent').replace('{v}', st.version); break;
+    case 'available':
+      text = us('updateAvailable').replace('{v}', st.version);
+      label = us('updateInstall'); action = 'install'; break;
+    case 'downloading':
+      text = us('updateDownloading').replace('{p}', st.progress || 0);
+      label = us('updateInstall'); busy = true; break;
+    case 'permission':
+      // Tapping again re-offers the permission screen.
+      text = us('updatePermission'); label = us('updateInstall'); action = 'install'; break;
+    case 'installing':
+      text = us('updateInstalling'); label = us('updateInstall'); busy = true; break;
+    case 'error':
+      text = us('updateFailed').replace('{e}', st.message || ''); break;
+    default:
+      text = us('updateVersion').replace('{v}', androidApp.appVersion());
+  }
+  $('update-row').hidden = false;
+  $('lbl-update').textContent = us('appUpdates');
+  $('hint-update').textContent = text;
+  const btn = $('btn-update');
+  btn.textContent = label;
+  btn.disabled = busy;
+  btn.dataset.action = action;
+}
+
+window.lingleUpdate = st => {
+  updateState = st || { state: 'idle' };
+  renderUpdate();
+};
 
 /* -------------------------------- boot ---------------------------- */
 async function selectLanguage(code, hardMode) {
@@ -614,6 +680,12 @@ $('sw-hard').addEventListener('click', async () => {
   }
   applyTheme();
   if (game.hardMode !== wanted) toast(S.hardModeLocked, 2200);
+});
+
+$('btn-update').addEventListener('click', e => {
+  if (!androidApp) return;
+  if (e.currentTarget.dataset.action === 'install') androidApp.installUpdate();
+  else androidApp.checkForUpdate();
 });
 
 $('lang-select').addEventListener('change', async e => {
